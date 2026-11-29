@@ -97,7 +97,7 @@ def analizar_denuncia(
             raise GeminiReviewError("Gemini no devolvió una respuesta utilizable.")
         salida = RevisionDenunciaSalida.model_validate_json(response.text)
         # HU-IA03 nunca bloquea el envío, aunque el modelo intente indicar lo contrario.
-        return salida.model_copy(update={"puede_continuar": True}
+        return salida.model_copy(update={"puede_continuar": True})
     except GeminiReviewError:
         raise
     except Exception as exc:
