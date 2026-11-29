@@ -7,7 +7,8 @@ from PIL import Image, UnidentifiedImageError
 
 from .middleware import RequestProtectionMiddleware
 
-from fastapi import FastAPI, Query, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Query, HTTPException, Request
+from starlette.datastructures import UploadFile as StarletteUploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
@@ -132,7 +133,7 @@ async def revisar_denuncia(request: Request) -> RevisionDenunciaSalida:
             # Swagger puede enviar imagenes="" cuando el selector está vacío.
             imagenes = [
                 value for value in form.getlist("imagenes")
-                if isinstance(value, UploadFile) and value.filename
+                if isinstance(value, StarletteUploadFile) and value.filename
             ]
             if len(imagenes) > 4:
                 raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
