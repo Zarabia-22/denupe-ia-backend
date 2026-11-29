@@ -51,9 +51,14 @@ def test_openapi_declara_imagenes_como_archivos_para_swagger():
         request_schema = schema["components"]["schemas"][schema_name]
 
     imagenes_schema = request_schema["properties"]["imagenes"]
-    assert imagenes_schema["type"] == "array"
-    assert imagenes_schema["items"]["type"] == "string"
-    assert imagenes_schema["items"]["format"] == "binary"
+    # FastAPI puede representar un campo opcional como anyOf [array, null].
+    # Buscamos la variante de array sin exigir que "type" esté en el nivel raíz.
+    variantes = imagenes_schema.get("anyOf", [imagenes_schema])
+    esquema_archivos = next(
+        variante for variante in variantes if variante.get("type") == "array"
+    )
+    assert esquema_archivos["items"]["type"] == "string"
+    assert esquema_archivos["items"]["format"] == "binary"
 
 
 def test_revision_admite_fotografia(monkeypatch):
