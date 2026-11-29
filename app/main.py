@@ -96,8 +96,8 @@ async def revisar_denuncia(
     formatos = {"image/jpeg", "image/png", "image/webp"}
     max_imagen_bytes = 3 * 1024 * 1024
     firmas = {
-        "image/jpeg": lambda data: data.startswith(b"\\xff\\xd8\\xff"),
-        "image/png": lambda data: data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+        "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
         "image/webp": lambda data: len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
     }
 
