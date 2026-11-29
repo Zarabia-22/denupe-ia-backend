@@ -86,19 +86,13 @@ async def revisar_denuncia(
     descripcion: str = Form(min_length=10, max_length=500),
     categoria: str = Form(default="", max_length=80),
     ubicacion: str | None = Form(default=None, max_length=200),
-    imagenes: list[UploadFile | str] | None = File(default=None),
+    imagenes: list[UploadFile] | None = File(default=None),
 ) -> RevisionDenunciaSalida:
     """Revisa texto y hasta cuatro fotografías. La respuesta nunca bloquea el envío."""
-    # Swagger UI puede enviar el campo vacío como texto en vez de omitirlo.
-    # Se ignoran únicamente esos valores vacíos; cualquier texto no vacío se rechaza.
-    archivos = []
-    for item in (imagenes or []):
-        if isinstance(item, str):
-            if item.strip():
-                raise HTTPException(status_code=422, detail="El campo imagenes debe contener archivos, no texto.")
-            continue
-        archivos.append(item)
-    imagenes = archivos
+    # El campo se declara como UploadFile para que OpenAPI/Swagger
+    # lo represente como selector de archivos. Si no se adjuntan fotos,
+    # FastAPI entrega None o una lista vacía.
+    imagenes = imagenes or []
 
     if len(imagenes) > 4:
         raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
