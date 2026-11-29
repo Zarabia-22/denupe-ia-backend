@@ -182,8 +182,8 @@ def analizar_denuncia(
                 limite_espera = min(MAX_BACKOFF_SEGUNDOS, BASE_BACKOFF_SEGUNDOS * (2 ** intento))
                 espera = random.uniform(0.0, limite_espera)
                 logger.warning(
-                    "Fallo temporal de Gemini: categoria=%s status_code=%s; reintento=%s/%s",
-                    _categoria_error(exc), _codigo_error(exc), intento + 1, MAX_INTENTOS_GEMINI - 1,
+                    "Fallo temporal de Gemini: categoria=%s status_code=%s; reintento=%s/%s espera_max=%.1f s",
+                    _categoria_error(exc), _codigo_error(exc), intento + 1, MAX_INTENTOS_GEMINI - 1, limite_espera,
                 )
                 time.sleep(espera)
 
