@@ -38,7 +38,7 @@ def test_gemini_health_responde_ok_si_devuelve_dos(monkeypatch):
     assert recibido["model"] == "gemini-3.8-flash"
     assert recibido["timeout"] == 15_000
     assert recibido["cerrado"] is True
-    assert "thinking_config" not in recibido.get("config", {})
+    assert getattr(recibido["config"], "thinking_config", None) is None
 
 
 def test_gemini_health_permite_probar_modelo_alternativo_sin_cambiar_env(monkeypatch):
