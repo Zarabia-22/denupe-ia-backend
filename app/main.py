@@ -1,10 +1,13 @@
 """API HTTP para recomendaciones de categoría, entidad pública y revisión de denuncias DenuPe."""
 from contextlib import asynccontextmanager
 import os
+from io import BytesIO
+
+from PIL import Image, UnidentifiedImageError
 
 from .middleware import RequestProtectionMiddleware
 
-from fastapi import FastAPI, Query, HTTPException, Form, File, UploadFile
+from fastapi import FastAPI, Query, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
@@ -80,53 +83,103 @@ def predecir(denuncia: DenunciaEntrada) -> SugerenciaSalida:
     "/api/ia/revisar-denuncia",
     response_model=RevisionDenunciaSalida,
     tags=["Revisión inteligente"],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["titulo", "descripcion"],
+                        "properties": {
+                            "titulo": {"type": "string", "minLength": 5, "maxLength": 100},
+                            "descripcion": {"type": "string", "minLength": 10, "maxLength": 500},
+                            "categoria": {"type": "string", "maxLength": 80},
+                            "ubicacion": {"type": "string", "maxLength": 200},
+                            "imagenes": {
+                                "type": "array",
+                                "items": {"type": "string", "format": "binary"},
+                                "description": "Hasta cuatro fotografías JPEG, PNG o WebP; campo opcional.",
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
 )
-async def revisar_denuncia(
-    titulo: str = Form(min_length=5, max_length=100),
-    descripcion: str = Form(min_length=10, max_length=500),
-    categoria: str = Form(default="", max_length=80),
-    ubicacion: str | None = Form(default=None, max_length=200),
-    imagenes: list[UploadFile] | None = File(default=None),
-) -> RevisionDenunciaSalida:
+async def revisar_denuncia(request: Request) -> RevisionDenunciaSalida:
     """Revisa texto y hasta cuatro fotografías. La respuesta nunca bloquea el envío."""
-    # El campo se declara como UploadFile para que OpenAPI/Swagger
-    # lo represente como selector de archivos. Si no se adjuntan fotos,
-    # FastAPI entrega None o una lista vacía.
-    imagenes = imagenes or []
-
-    if len(imagenes) > 4:
-        raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
-
-    imagenes_validas: list[tuple[bytes, str]] = []
-    formatos = {"image/jpeg", "image/png", "image/webp"}
-    max_imagen_bytes = 3 * 1024 * 1024
-    firmas = {
-        "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
-        "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
-        "image/webp": lambda data: len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
-    }
-
-    for imagen in imagenes:
-        if imagen.content_type not in formatos:
-            raise HTTPException(status_code=415, detail="Formato de imagen no permitido. Usa JPEG, PNG o WebP.")
-        contenido = await imagen.read(max_imagen_bytes + 1)
-        if len(contenido) > max_imagen_bytes:
-            raise HTTPException(status_code=413, detail="Cada fotografía debe pesar como máximo 3 MB.")
-        if not firmas[imagen.content_type](contenido):
-            raise HTTPException(status_code=415, detail="El contenido de una fotografía no coincide con su formato.")
-        imagenes_validas.append((contenido, imagen.content_type))
-
     try:
-        return await run_in_threadpool(
-            analizar_denuncia,
-            titulo=titulo.strip(),
-            descripcion=descripcion.strip(),
-            categoria=categoria.strip(),
-            ubicacion=ubicacion.strip() if ubicacion else None,
-            imagenes=imagenes_validas,
-        )
-    except GeminiReviewError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        async with request.form(max_files=5, max_fields=10) as form:
+            titulo = form.get("titulo")
+            descripcion = form.get("descripcion")
+            categoria = form.get("categoria", "")
+            ubicacion = form.get("ubicacion")
+            if not isinstance(titulo, str) or not isinstance(descripcion, str):
+                raise HTTPException(status_code=422, detail="Título y descripción son obligatorios.")
+            titulo = titulo.strip()
+            descripcion = descripcion.strip()
+            categoria = categoria.strip() if isinstance(categoria, str) else ""
+            ubicacion = ubicacion.strip() if isinstance(ubicacion, str) else None
+            if not 5 <= len(titulo) <= 100:
+                raise HTTPException(status_code=422, detail="El título debe tener entre 5 y 100 caracteres.")
+            if not 10 <= len(descripcion) <= 500:
+                raise HTTPException(status_code=422, detail="La descripción debe tener entre 10 y 500 caracteres.")
+            if len(categoria) > 80 or (ubicacion is not None and len(ubicacion) > 200):
+                raise HTTPException(status_code=422, detail="La categoría o ubicación supera la longitud permitida.")
+
+            # Swagger puede enviar imagenes="" cuando el selector está vacío.
+            imagenes = [
+                value for value in form.getlist("imagenes")
+                if isinstance(value, UploadFile) and value.filename
+            ]
+            if len(imagenes) > 4:
+                raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
+
+            imagenes_validas: list[tuple[bytes, str]] = []
+            formatos = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
+            max_imagen_bytes = 3 * 1024 * 1024
+            max_pixeles = 20_000_000
+            max_dimension = 12_000
+            for imagen in imagenes:
+                mime_type = imagen.content_type or ""
+                if mime_type not in formatos:
+                    raise HTTPException(status_code=415, detail="Formato de imagen no permitido. Usa JPEG, PNG o WebP.")
+                contenido = await imagen.read(max_imagen_bytes + 1)
+                if not contenido:
+                    raise HTTPException(status_code=415, detail="Una fotografía está vacía o dañada.")
+                if len(contenido) > max_imagen_bytes:
+                    raise HTTPException(status_code=413, detail="Cada fotografía debe pesar como máximo 3 MB.")
+                try:
+                    with Image.open(BytesIO(contenido)) as foto:
+                        ancho, alto = foto.size
+                        if foto.format != formatos[mime_type]:
+                            raise HTTPException(status_code=415, detail="El contenido de una fotografía no coincide con su formato.")
+                        if ancho < 1 or alto < 1 or ancho > max_dimension or alto > max_dimension or ancho * alto > max_pixeles:
+                            raise HTTPException(status_code=413, detail="Las dimensiones de una fotografía superan el límite permitido.")
+                        foto.verify()
+                except HTTPException:
+                    raise
+                except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+                    raise HTTPException(status_code=415, detail="Una fotografía está dañada o no es una imagen válida.")
+                imagenes_validas.append((contenido, mime_type))
+
+            try:
+                return await run_in_threadpool(
+                    analizar_denuncia,
+                    titulo=titulo,
+                    descripcion=descripcion,
+                    categoria=categoria,
+                    ubicacion=ubicacion or None,
+                    imagenes=imagenes_validas,
+                )
+            except GeminiReviewError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="No se pudo interpretar el formulario multipart.") from exc
 
 
 @app.get("/api/territorio/catalogo-distrital", tags=["Catálogo territorial"])
