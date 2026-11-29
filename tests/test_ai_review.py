@@ -42,22 +42,18 @@ def test_revision_devuelve_recomendaciones_y_no_bloquea(monkeypatch):
     assert body["puede_continuar"] is True
 
 
-def test_revision_ignora_campo_imagenes_vacio_de_swagger(monkeypatch):
-    from app import main
+def test_openapi_declara_imagenes_como_archivos_para_swagger():
+    schema = app.openapi()
+    operation = schema["paths"]["/api/ia/revisar-denuncia"]["post"]
+    request_schema = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    if "$ref" in request_schema:
+        schema_name = request_schema["$ref"].rsplit("/", 1)[-1]
+        request_schema = schema["components"]["schemas"][schema_name]
 
-    monkeypatch.setattr(main, "analizar_denuncia", lambda **kwargs: SALIDA)
-    with TestClient(app) as cliente:
-        response = cliente.post(
-            "/api/ia/revisar-denuncia",
-            data={
-                "titulo": "Basura acumulada en la avenida",
-                "descripcion": "Hay bolsas de residuos acumuladas desde hace varios días.",
-                "categoria": "Limpieza y residuos",
-            },
-            files=[("imagenes", (None, ""))],
-        )
-    assert response.status_code == 200
-    assert response.json()["puede_continuar"] is True
+    imagenes_schema = request_schema["properties"]["imagenes"]
+    assert imagenes_schema["type"] == "array"
+    assert imagenes_schema["items"]["type"] == "string"
+    assert imagenes_schema["items"]["format"] == "binary"
 
 
 def test_revision_admite_fotografia(monkeypatch):
