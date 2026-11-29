@@ -47,7 +47,7 @@ class RevisionDenunciaSalida(BaseModel):
     calidad_descripcion: Literal["buena", "regular", "insuficiente"]
     observaciones: list[ObservacionRevision] = Field(default_factory=list, max_length=12)
     aspectos_correctos: list[str] = Field(default_factory=list, max_length=8)
-    puede_continuar: Literal[True] = True
+    puede_continuar: bool
 
 
 class GeminiReviewError(Exception):
@@ -95,7 +95,9 @@ def analizar_denuncia(
         )
         if not response.text:
             raise GeminiReviewError("Gemini no devolvió una respuesta utilizable.")
-        return RevisionDenunciaSalida.model_validate_json(response.text)
+        salida = RevisionDenunciaSalida.model_validate_json(response.text)
+        # HU-IA03 nunca bloquea el envío, aunque el modelo intente indicar lo contrario.
+        return salida.model_copy(update={"puede_continuar": True}
     except GeminiReviewError:
         raise
     except Exception as exc:
