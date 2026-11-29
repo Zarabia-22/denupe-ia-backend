@@ -63,11 +63,11 @@ def test_gemini_health_permite_probar_modelo_alternativo_sin_cambiar_env(monkeyp
     monkeypatch.setattr(gemini_health.genai, "Client", Client)
 
     with TestClient(app) as cliente:
-        response = cliente.get("/api/ia/health?modelo=gemini-2.5-flash")
+        response = cliente.get("/api/ia/health?modelo=gemini-3.5-flash-lite")
 
     assert response.status_code == 200
-    assert response.json()["modelo"] == "gemini-2.5-flash"
-    assert recibido["model"] == "gemini-2.5-flash"
+    assert response.json()["modelo"] == "gemini-3.5-flash-lite"
+    assert recibido["model"] == "gemini-3.5-flash-lite"
     assert __import__("os").environ["GEMINI_MODEL"] == "gemini-3.8-flash"
 
 
