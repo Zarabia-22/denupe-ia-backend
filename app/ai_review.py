@@ -48,6 +48,11 @@ def _codigo_error(exc: Exception) -> int | None:
         return None
 
 
+def _categoria_error(exc: Exception) -> str:
+    code = _codigo_error(exc)
+    return {404: "not_found", 429: "rate_limited", 503: "service_unavailable", 504: "gateway_timeout"}.get(code, "other_http_error" if code is not None else "transport_error")
+
+
 def _es_transitorio(exc: Exception) -> bool:
     code = _codigo_error(exc)
     if code is not None:
@@ -170,14 +175,15 @@ def analizar_denuncia(
                         datos_denuncia=(titulo, descripcion, categoria, ubicacion or ""),
                     )
                     logger.error(
-                        "Fallo en revisión Gemini: tipo=%s status_code=%s intento=%s detalle=%s",
-                        type(exc).__name__, _codigo_error(exc), intento + 1, detalle_seguro,
+                        "Fallo definitivo en revisión Gemini: categoria=%s status_code=%s tipo=%s intento=%s detalle=%s",
+                        _categoria_error(exc), _codigo_error(exc), type(exc).__name__, intento + 1, detalle_seguro,
                     )
                     raise GeminiReviewError("No fue posible completar la revisión con IA.") from exc
-                espera = ESPERAS_REINTENTO_SEGUNDOS[intento]
+                limite_espera = min(MAX_BACKOFF_SEGUNDOS, BASE_BACKOFF_SEGUNDOS * (2 ** intento))
+                espera = random.uniform(0.0, limite_espera)
                 logger.warning(
-                    "Fallo temporal de Gemini: status_code=%s; reintento %s/%s en %.1f s",
-                    _codigo_error(exc), intento + 1, MAX_INTENTOS_GEMINI - 1, espera,
+                    "Fallo temporal de Gemini: categoria=%s status_code=%s; reintento=%s/%s",
+                    _categoria_error(exc), _codigo_error(exc), intento + 1, MAX_INTENTOS_GEMINI - 1,
                 )
                 time.sleep(espera)
 
