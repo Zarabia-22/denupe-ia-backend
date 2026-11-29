@@ -62,7 +62,6 @@ class ObservacionRevision(BaseModel):
 
 
 class RevisionDenunciaSalida(BaseModel):
-    model_config = ConfigDict(extra="forbid")
     estado_revision: Literal["correcta", "requiere_mejoras", "informacion_insuficiente"]
     resumen: str = Field(min_length=3, max_length=500)
     calidad_descripcion: Literal["buena", "regular", "insuficiente"]
