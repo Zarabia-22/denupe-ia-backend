@@ -32,7 +32,7 @@ class RequestProtectionMiddleware:
     def __init__(self, app):
         self.app = app
         self.max_body = _positive_int("MAX_REQUEST_BODY_BYTES", 16384)
-        self.max_review_body = _positive_int("MAX_AI_REVIEW_BODY_BYTES", 12 * 1024 * 1024)
+        self.max_review_body = _positive_int("MAX_AI_REVIEW_BODY_BYTES", 13 * 1024 * 1024)
         self.rate_limit = _positive_int("RATE_LIMIT_PER_MINUTE", 120)
         self._requests = defaultdict(deque)
         self._last_cleanup = monotonic()
