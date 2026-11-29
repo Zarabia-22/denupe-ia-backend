@@ -301,3 +301,103 @@ def test_gemini_no_reintenta_respuesta_json_invalida(monkeypatch):
             categoria="", ubicacion=None, imagenes=[],
         )
     assert llamadas["total"] == 1
+
+
+def test_gemini_configura_thinking_low_y_timeout_60s(monkeypatch):
+    from types import SimpleNamespace
+    from app import ai_review
+
+    recibido = {}
+    class Models:
+        def generate_content(self, **kwargs):
+            recibido["config"] = kwargs["config"]
+            return SimpleNamespace(text=SALIDA.model_dump_json())
+    class Client:
+        def __init__(self, **kwargs):
+            recibido["http_options"] = kwargs["http_options"]
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    resultado = ai_review.analizar_denuncia(
+        titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+        categoria="", ubicacion=None, imagenes=[],
+    )
+    assert resultado.puede_continuar is True
+    assert recibido["http_options"].timeout == 60_000
+    assert recibido["config"].thinking_config.thinking_level == "LOW"
+
+
+def test_gemini_usa_backoff_exponencial_con_jitter_y_maximo_tres_intentos(monkeypatch):
+    from types import SimpleNamespace
+    from app import ai_review
+
+    llamadas = {"total": 0}
+    esperas = []
+    class Error503(Exception):
+        status_code = 503
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            if llamadas["total"] < 3:
+                raise Error503("temporal")
+            return SimpleNamespace(text=SALIDA.model_dump_json())
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    monkeypatch.setattr(ai_review.random, "uniform", lambda low, high: high / 2)
+    monkeypatch.setattr(ai_review.time, "sleep", esperas.append)
+    salida = ai_review.analizar_denuncia(
+        titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+        categoria="", ubicacion=None, imagenes=[],
+    )
+    assert salida.puede_continuar is True
+    assert llamadas["total"] == 3
+    assert esperas == [0.5, 1.0]
+
+
+def test_gemini_404_se_clasifica_y_no_se_reintenta(monkeypatch, caplog):
+    from app import ai_review
+
+    llamadas = {"total": 0}
+    class Error404(Exception):
+        status_code = 404
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            raise Error404("model not found")
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    with pytest.raises(ai_review.GeminiReviewError):
+        ai_review.analizar_denuncia(
+            titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+            categoria="", ubicacion=None, imagenes=[],
+        )
+    assert llamadas["total"] == 1
+    assert "categoria=not_found" in caplog.text
+    assert "model not found" in caplog.text
+
+
+@pytest.mark.parametrize("status_code, categoria", [
+    (429, "rate_limited"),
+    (503, "service_unavailable"),
+    (504, "gateway_timeout"),
+])
+def test_clasifica_codigos_transitorios_gemini(status_code, categoria):
+    from app.ai_review import _categoria_error
+
+    error = type("GeminiError", (Exception,), {"status_code": status_code})("temporal")
+    assert _categoria_error(error) == categoria
