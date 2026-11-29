@@ -120,3 +120,27 @@ def test_revision_sin_api_key_responde_servicio_no_disponible(monkeypatch):
             },
         )
     assert response.status_code == 503
+
+
+
+def test_detalle_error_seguro_redacta_credenciales_y_datos_personales():
+    from app.ai_review import _detalle_error_seguro
+
+    api_key = "AIzaSySecretKeyForUnitTest123456789"
+    titulo = "Título privado de prueba"
+    descripcion = "Descripción privada de prueba"
+    error = RuntimeError(
+        f"API key {api_key}; título {titulo}; descripción {descripcion}; "
+        "Gemini returned 429 RESOURCE_EXHAUSTED"
+    )
+
+    detalle = _detalle_error_seguro(
+        error,
+        api_key=api_key,
+        datos_denuncia=(titulo, descripcion, "Categoría privada", "Ubicación privada"),
+    )
+
+    assert api_key not in detalle
+    assert titulo not in detalle
+    assert descripcion not in detalle
+    assert "429 RESOURCE_EXHAUSTED" in detalle
