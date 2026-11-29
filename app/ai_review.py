@@ -24,8 +24,8 @@ def _detalle_error_seguro(
         if valor:
             detalle = detalle.replace(valor, "[REDACTADO]")
     detalle = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[API_KEY_REDACTADA]", detalle)
-    detalle = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[REDACTADO]", detalle)
-    detalle = re.sub(r"(?i)(key=)[^&\\s]+", r"\\1[REDACTADO]", detalle)
+    detalle = re.sub(r"(?i)(bearer\s+)[^\s,;]+", r"\1[REDACTADO]", detalle)
+    detalle = re.sub(r"(?i)(key=)[^&\s]+", r"\1[REDACTADO]", detalle)
     return detalle[:600] if detalle else "Sin detalle proporcionado por el SDK."
 
 
