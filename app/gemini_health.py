@@ -11,7 +11,7 @@ from google.genai import types
 router = APIRouter(tags=["Salud de Gemini"])
 logger = logging.getLogger(__name__)
 
-MODELO_ALTERNATIVO = "gemini-2.5-flash"
+MODELO_ALTERNATIVO = "gemini-3.5-flash-lite"
 
 
 def _mensaje_tecnico_seguro(exc: Exception, api_key: str) -> str:
@@ -29,7 +29,7 @@ def _mensaje_tecnico_seguro(exc: Exception, api_key: str) -> str:
 def verificar_gemini(
     modelo: str | None = Query(
         default=None,
-        description="Modelo opcional para la prueba. Admite el configurado en GEMINI_MODEL o gemini-2.5-flash.",
+        description="Modelo opcional para la prueba. Admite el configurado en GEMINI_MODEL o gemini-3.5-flash-lite.",
     ),
 ):
     """Envía una pregunta fija a Gemini y registra diagnóstico seguro del proveedor."""
@@ -56,7 +56,7 @@ def verificar_gemini(
             detail={
                 "status": "error",
                 "categoria": "unsupported_model",
-                "mensaje": "Solo se permite probar el modelo configurado o gemini-2.5-flash.",
+                "mensaje": "Solo se permite probar el modelo configurado o gemini-3.5-flash-lite.",
                 "modelos_permitidos": sorted(modelos_permitidos),
             },
         )
