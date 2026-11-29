@@ -16,6 +16,8 @@ from .predictor import cargar_modelo, sugerir_categoria
 from .entidades import sugerir_entidad, cargar_directorio, listar_entidades_disponibles, resolver_distrito_por_punto, catalogo_distrital_por_categoria
 from .schemas import DenunciaEntrada, SugerenciaSalida, EntidadEntrada, EntidadSalida, EntidadesDisponiblesSalida
 from .backend_catalog import BackendCatalogError, consultar_matriz_distrital, consultar_resolutor_categoria
+from .gemini_health import router as gemini_health_router
+
 from .ai_review import (
     GeminiReviewError,
     RevisionDenunciaSalida,
@@ -39,6 +41,7 @@ app = FastAPI(
 )
 
 app.add_middleware(RequestProtectionMiddleware)
+app.include_router(gemini_health_router)
 
 # CORS no autentica una API. En Flutter nativo no hace falta CORS.
 origins = [s.strip() for s in os.getenv("CORS_ORIGINS", "").split(",") if s.strip()]
