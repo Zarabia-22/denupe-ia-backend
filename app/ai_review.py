@@ -2,6 +2,7 @@
 from io import BytesIO
 import logging
 import os
+import random
 import re
 import time
 from typing import Literal
@@ -13,8 +14,9 @@ from pydantic import BaseModel, Field, ValidationError
 
 logger = logging.getLogger(__name__)
 MAX_INTENTOS_GEMINI = 3
-ESPERAS_REINTENTO_SEGUNDOS = (0.5, 1.5)
-TIMEOUT_GEMINI_MS = 30_000
+BASE_BACKOFF_SEGUNDOS = 1.0
+MAX_BACKOFF_SEGUNDOS = 8.0
+TIMEOUT_GEMINI_MS = 60_000
 ERRORES_TRANSITORIOS = {408, 429, 500, 502, 503, 504}
 
 
@@ -156,6 +158,7 @@ def analizar_denuncia(
                         response_mime_type="application/json",
                         response_schema=RevisionDenunciaSalida,
                         temperature=0.2,
+                        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
                     ),
                 )
                 break
