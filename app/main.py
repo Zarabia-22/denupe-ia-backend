@@ -1,16 +1,22 @@
-"""API HTTP para recomendaciones de categoría y entidad pública de DenuPe."""
+"""API HTTP para recomendaciones de categoría, entidad pública y revisión de denuncias DenuPe."""
 from contextlib import asynccontextmanager
 import os
 
 from .middleware import RequestProtectionMiddleware
 
-from fastapi import FastAPI, Query, HTTPException
+from fastapi import FastAPI, Query, HTTPException, Form, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from .predictor import cargar_modelo, sugerir_categoria
 from .entidades import sugerir_entidad, cargar_directorio, listar_entidades_disponibles, resolver_distrito_por_punto, catalogo_distrital_por_categoria
 from .schemas import DenunciaEntrada, SugerenciaSalida, EntidadEntrada, EntidadSalida, EntidadesDisponiblesSalida
 from .backend_catalog import BackendCatalogError, consultar_matriz_distrital, consultar_resolutor_categoria
+from .ai_review import (
+    GeminiReviewError,
+    RevisionDenunciaSalida,
+    analizar_denuncia,
+)
 
 
 @asynccontextmanager
@@ -23,8 +29,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="DenuPe · Servicio de IA",
-    description="Sugiere categorías y entidades públicas responsables a partir de denuncias ciudadanas.",
-    version="2.1.0",
+    description="Sugiere categorías y entidades públicas y revisa denuncias ciudadanas.",
+    version="2.2.0",
     lifespan=lifespan,
 )
 
@@ -69,6 +75,53 @@ def readiness():
 def predecir(denuncia: DenunciaEntrada) -> SugerenciaSalida:
     return sugerir_categoria(denuncia.titulo, denuncia.descripcion)
 
+
+@app.post(
+    "/api/ia/revisar-denuncia",
+    response_model=RevisionDenunciaSalida,
+    tags=["Revisión inteligente"],
+)
+async def revisar_denuncia(
+    titulo: str = Form(min_length=5, max_length=100),
+    descripcion: str = Form(min_length=10, max_length=500),
+    categoria: str = Form(default="", max_length=80),
+    ubicacion: str | None = Form(default=None, max_length=200),
+    imagenes: list[UploadFile] = File(default=[]),
+) -> RevisionDenunciaSalida:
+    """Revisa texto y hasta cuatro fotografías. La respuesta nunca bloquea el envío."""
+    if len(imagenes) > 4:
+        raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
+
+    imagenes_validas: list[tuple[bytes, str]] = []
+    formatos = {"image/jpeg", "image/png", "image/webp"}
+    max_imagen_bytes = 3 * 1024 * 1024
+    firmas = {
+        "image/jpeg": lambda data: data.startswith(b"\\xff\\xd8\\xff"),
+        "image/png": lambda data: data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/webp": lambda data: len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+    }
+
+    for imagen in imagenes:
+        if imagen.content_type not in formatos:
+            raise HTTPException(status_code=415, detail="Formato de imagen no permitido. Usa JPEG, PNG o WebP.")
+        contenido = await imagen.read(max_imagen_bytes + 1)
+        if len(contenido) > max_imagen_bytes:
+            raise HTTPException(status_code=413, detail="Cada fotografía debe pesar como máximo 3 MB.")
+        if not firmas[imagen.content_type](contenido):
+            raise HTTPException(status_code=415, detail="El contenido de una fotografía no coincide con su formato.")
+        imagenes_validas.append((contenido, imagen.content_type))
+
+    try:
+        return await run_in_threadpool(
+            analizar_denuncia,
+            titulo=titulo.strip(),
+            descripcion=descripcion.strip(),
+            categoria=categoria.strip(),
+            ubicacion=ubicacion.strip() if ubicacion else None,
+            imagenes=imagenes_validas,
+        )
+    except GeminiReviewError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/territorio/catalogo-distrital", tags=["Catálogo territorial"])
@@ -148,6 +201,7 @@ def predecir_entidad(denuncia: EntidadEntrada) -> EntidadSalida:
         return EntidadSalida(sugerida=False, entidad=None,
             motivo=f"Se identificó el resolutor sectorial «{regla.get('entidad_nombre')}», pero falta verificar una entidad concreta para este punto. Mantén la selección manual.")
     return salida
+
 
 @app.get(
     "/api/entidades/disponibles",
