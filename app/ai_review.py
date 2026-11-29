@@ -6,7 +6,7 @@ from typing import Literal
 
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,6 @@ Devuelve exclusivamente el objeto que cumpla el esquema JSON indicado.
 
 
 class ObservacionRevision(BaseModel):
-    model_config = ConfigDict(extra="forbid")
     tipo: Literal["informacion_faltante", "claridad", "categoria", "ubicacion", "evidencia"]
     campo: Literal["descripcion", "categoria", "ubicacion", "fotografias"]
     mensaje: str = Field(min_length=3, max_length=300)
