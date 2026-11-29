@@ -86,9 +86,11 @@ async def revisar_denuncia(
     descripcion: str = Form(min_length=10, max_length=500),
     categoria: str = Form(default="", max_length=80),
     ubicacion: str | None = Form(default=None, max_length=200),
-    imagenes: list[UploadFile] = File(default=[]),
+    imagenes: list[UploadFile] | None = File(default=None),
 ) -> RevisionDenunciaSalida:
     """Revisa texto y hasta cuatro fotografías. La respuesta nunca bloquea el envío."""
+    imagenes = imagenes or []
+
     if len(imagenes) > 4:
         raise HTTPException(status_code=413, detail="Se permite adjuntar como máximo cuatro fotografías.")
 
