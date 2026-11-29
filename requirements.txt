@@ -4,3 +4,6 @@ scikit-learn==1.8.0
 numpy==2.3.5
 scipy==1.17.0
 joblib==1.5.3
+google-genai>=3.0.0,<4.0.0
+python-multipart>=0.0.20,<1.0
+Pillow>=11.0.0,<13.0.0

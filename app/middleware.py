@@ -32,6 +32,7 @@ class RequestProtectionMiddleware:
     def __init__(self, app):
         self.app = app
         self.max_body = _positive_int("MAX_REQUEST_BODY_BYTES", 16384)
+        self.max_review_body = _positive_int("MAX_AI_REVIEW_BODY_BYTES", 13 * 1024 * 1024)
         self.rate_limit = _positive_int("RATE_LIMIT_PER_MINUTE", 120)
         self._requests = defaultdict(deque)
         self._last_cleanup = monotonic()
@@ -74,6 +75,11 @@ class RequestProtectionMiddleware:
             await respond(429, b'{"detail":"Demasiadas solicitudes. Intenta nuevamente en un minuto."}', [(b"retry-after", b"60")])
             return
 
+        # Solo el endpoint de revisión admite cuerpos grandes por las fotografías.
+        # Los demás endpoints conservan el límite estricto de 16 KiB.
+        path = scope.get("path", "")
+        max_body = self.max_review_body if path == "/api/ia/revisar-denuncia" else self.max_body
+
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         content_length = headers.get(b"content-length")
         if content_length:
@@ -82,7 +88,7 @@ class RequestProtectionMiddleware:
             except ValueError:
                 await respond(400, b'{"detail":"Content-Length invalido."}')
                 return
-            if declared < 0 or declared > self.max_body:
+            if declared < 0 or declared > max_body:
                 await respond(413, b'{"detail":"El cuerpo de la solicitud supera el limite permitido."}')
                 return
 
@@ -95,7 +101,7 @@ class RequestProtectionMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_body:
+                if received > max_body:
                     raise _PayloadTooLarge()
             return message
 
