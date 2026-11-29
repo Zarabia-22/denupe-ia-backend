@@ -1,8 +1,18 @@
 """Pruebas de la revisión inteligente HU-IA03 sin llamadas reales a Gemini."""
+from io import BytesIO
+
 from fastapi.testclient import TestClient
+from PIL import Image
+import pytest
 
 from app.ai_review import RevisionDenunciaSalida
 from app.main import app
+
+
+def imagen_png():
+    buffer = BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 SALIDA = RevisionDenunciaSalida(
@@ -79,11 +89,11 @@ def test_revision_admite_fotografia(monkeypatch):
                 "descripcion": "Existe un hueco profundo en medio de la calzada.",
                 "categoria": "Vialidad e infraestructura",
             },
-            files=[("imagenes", ("bache.jpg", b"\xff\xd8\xff\xe0jpeg-data", "image/jpeg"))],
+            files=[("imagenes", ("bache.png", imagen_png(), "image/png"))],
         )
     assert response.status_code == 200
     assert len(recibidos["imagenes"]) == 1
-    assert recibidos["imagenes"][0][1] == "image/jpeg"
+    assert recibidos["imagenes"][0][1] == "image/png"
 
 
 def test_revision_rechaza_tipo_de_archivo_no_permitido(monkeypatch):
@@ -145,3 +155,149 @@ def test_detalle_error_seguro_redacta_credenciales_y_datos_personales():
     assert titulo not in detalle
     assert descripcion not in detalle
     assert "429 RESOURCE_EXHAUSTED" in detalle
+
+
+def test_swagger_declara_selector_de_archivos_y_campo_opcional():
+    schema = app.openapi()
+    operation = schema["paths"]["/api/ia/revisar-denuncia"]["post"]
+    request_schema = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert "imagenes" not in request_schema.get("required", [])
+    assert request_schema["properties"]["imagenes"]["items"] == {
+        "type": "string", "format": "binary"
+    }
+
+
+def test_multipart_imagenes_vacio_se_interpreta_como_sin_fotos(monkeypatch):
+    from app import main
+
+    recibidos = {}
+    monkeypatch.setattr(main, "analizar_denuncia", lambda **kwargs: recibidos.update(kwargs) or SALIDA)
+    with TestClient(app) as cliente:
+        response = cliente.post(
+            "/api/ia/revisar-denuncia",
+            data={
+                "titulo": "Bache peligroso en la avenida",
+                "descripcion": "Existe un hueco profundo en medio de la calzada.",
+            },
+            files=[("imagenes", (None, "", "text/plain"))],
+        )
+    assert response.status_code == 200
+    assert recibidos["imagenes"] == []
+
+
+def test_revision_rechaza_imagen_corrupta(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "analizar_denuncia", lambda **kwargs: SALIDA)
+    with TestClient(app) as cliente:
+        response = cliente.post(
+            "/api/ia/revisar-denuncia",
+            data={
+                "titulo": "Bache peligroso en la avenida",
+                "descripcion": "Existe un hueco profundo en medio de la calzada.",
+            },
+            files=[("imagenes", ("bache.png", b"\\x89PNG\\r\\n\\x1a\\ncontenido-falso", "image/png"))],
+        )
+    assert response.status_code == 415
+
+
+def test_revision_rechaza_texto_solo_espacios(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "analizar_denuncia", lambda **kwargs: SALIDA)
+    with TestClient(app) as cliente:
+        response = cliente.post(
+            "/api/ia/revisar-denuncia",
+            data={"titulo": "     ", "descripcion": "          "},
+        )
+    assert response.status_code == 422
+
+
+def test_gemini_reintenta_503_y_finaliza_correctamente(monkeypatch):
+    from types import SimpleNamespace
+    from app import ai_review
+
+    llamadas = {"total": 0, "cerrado": False}
+
+    class Error503(Exception):
+        status_code = 503
+
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            if llamadas["total"] == 1:
+                raise Error503("temporal")
+            return SimpleNamespace(text=SALIDA.model_dump_json())
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            llamadas["cerrado"] = True
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    monkeypatch.setattr(ai_review.time, "sleep", lambda _: None)
+    resultado = ai_review.analizar_denuncia(
+        titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+        categoria="", ubicacion=None, imagenes=[],
+    )
+    assert resultado.puede_continuar is True
+    assert llamadas == {"total": 2, "cerrado": True}
+
+
+def test_gemini_no_reintenta_credenciales_invalidas(monkeypatch):
+    from app import ai_review
+
+    llamadas = {"total": 0}
+
+    class Error401(Exception):
+        status_code = 401
+
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            raise Error401("invalid credentials")
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    monkeypatch.setattr(ai_review.time, "sleep", lambda _: None)
+    with pytest.raises(ai_review.GeminiReviewError):
+        ai_review.analizar_denuncia(
+            titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+            categoria="", ubicacion=None, imagenes=[],
+        )
+    assert llamadas["total"] == 1
+
+
+def test_gemini_no_reintenta_respuesta_json_invalida(monkeypatch):
+    from types import SimpleNamespace
+    from app import ai_review
+
+    llamadas = {"total": 0}
+
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            return SimpleNamespace(text="{json-invalido")
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    with pytest.raises(ai_review.GeminiReviewError):
+        ai_review.analizar_denuncia(
+            titulo="Bache peligroso", descripcion="Existe un hueco profundo en la calzada.",
+            categoria="", ubicacion=None, imagenes=[],
+        )
+    assert llamadas["total"] == 1
