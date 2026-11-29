@@ -42,6 +42,24 @@ def test_revision_devuelve_recomendaciones_y_no_bloquea(monkeypatch):
     assert body["puede_continuar"] is True
 
 
+def test_revision_ignora_campo_imagenes_vacio_de_swagger(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "analizar_denuncia", lambda **kwargs: SALIDA)
+    with TestClient(app) as cliente:
+        response = cliente.post(
+            "/api/ia/revisar-denuncia",
+            data={
+                "titulo": "Basura acumulada en la avenida",
+                "descripcion": "Hay bolsas de residuos acumuladas desde hace varios días.",
+                "categoria": "Limpieza y residuos",
+            },
+            files=[("imagenes", (None, ""))],
+        )
+    assert response.status_code == 200
+    assert response.json()["puede_continuar"] is True
+
+
 def test_revision_admite_fotografia(monkeypatch):
     from app import main
 
