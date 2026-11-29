@@ -10,7 +10,7 @@ Configura estas variables en el entorno del servicio de Render:
 
 - `GEMINI_API_KEY`: clave privada de Google AI Studio / Gemini API.
 - `GEMINI_MODEL`: modelo multimodal habilitado para el proyecto. Si se omite, se utiliza `gemini-2.5-flash`.
-- `MAX_AI_REVIEW_BODY_BYTES`: límite total del multipart; predeterminado 12 MiB.
+- `MAX_AI_REVIEW_BODY_BYTES`: límite total del multipart; predeterminado 13 MiB.
 
 No agregues la clave al repositorio ni a Flutter. El endpoint solo podrá completar el análisis cuando `GEMINI_API_KEY` esté configurada. Sin ella responde HTTP 503 y la aplicación debe permitir continuar con el flujo normal de denuncia.
 
@@ -28,7 +28,7 @@ Campos:
 | `ubicacion` | No | Hasta 200 caracteres |
 | `imagenes` | No | Hasta 4 imágenes JPEG, PNG o WebP; máximo 3 MiB por imagen |
 
-El límite de cuerpo de 12 MiB se aplica exclusivamente a este endpoint. Los demás endpoints conservan el límite de 16 KiB.
+El límite de cuerpo de 13 MiB se aplica exclusivamente a este endpoint. Los demás endpoints conservan el límite de 16 KiB.
 
 ### Ejemplo
 
