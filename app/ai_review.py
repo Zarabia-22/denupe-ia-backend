@@ -9,14 +9,15 @@ from typing import Literal
 
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 
 logger = logging.getLogger(__name__)
 MAX_INTENTOS_GEMINI = 3
 BASE_BACKOFF_SEGUNDOS = 1.0
 MAX_BACKOFF_SEGUNDOS = 8.0
-TIMEOUT_GEMINI_MS = 60_000
+TIMEOUT_INTENTO_GEMINI_MS = 15_000
+TIEMPO_TOTAL_GEMINI_SEGUNDOS = 45.0
 ERRORES_TRANSITORIOS = {408, 429, 500, 502, 503, 504}
 
 
@@ -62,6 +63,20 @@ def _es_transitorio(exc: Exception) -> bool:
     }
 
 
+def _es_cuota_agotada(exc: Exception) -> bool:
+    """Distingue el agotamiento de cuota diaria de un rate limit recuperable."""
+    detalle = str(getattr(exc, "message", None) or str(exc)).lower()
+    indicadores = (
+        "free_tier_requests",
+        "per day",
+        "daily limit",
+        "daily quota",
+        "quota exceeded",
+        "limit: 0",
+    )
+    return _codigo_error(exc) == 429 and any(indicador in detalle for indicador in indicadores)
+
+
 PROMPT_REVISION_DENUNCIA = """
 Eres un asistente especializado en revisar denuncias ciudadanas para DenuPe.
 Analiza únicamente la información textual y las fotografías proporcionadas.
@@ -88,6 +103,14 @@ Reglas obligatorias:
 - Si una fotografía no permite apreciar el incidente, explica esa limitación.
 - No exijas fotografías: pueden no ser necesarias para todos los incidentes.
 - Si la información es suficiente, devuelve observaciones vacías.
+- La ausencia de fotografías NO es una observación negativa por sí sola.
+  No indiques que faltan evidencias únicamente porque el número de fotografías sea cero.
+- Solo recomienda fotografías cuando sean claramente útiles para comprender el incidente;
+  siempre deben ser opcionales y nunca condicionar el envío.
+- Usa exclusivamente estos valores para "tipo": informacion_faltante, claridad,
+  categoria, ubicacion o evidencia.
+- Usa exclusivamente estos valores para "campo": descripcion, categoria,
+  ubicacion o fotografias. No inventes etiquetas alternativas.
 - Formula recomendaciones concretas, breves, respetuosas y opcionales.
 - Distingue hechos observables de inferencias y expresa incertidumbre.
 - No almacenes, reproduzcas ni reveles datos personales presentes en el material.
@@ -105,6 +128,20 @@ class ObservacionRevision(BaseModel):
     mensaje: str = Field(min_length=3, max_length=300)
     recomendacion: str = Field(min_length=3, max_length=300)
     severidad: Literal["baja", "media", "alta"]
+
+    @field_validator("tipo", mode="before")
+    @classmethod
+    def normalizar_tipo(cls, valor):
+        """Admite variantes semánticas comunes sin ampliar el esquema público."""
+        equivalencias = {
+            "ubicacion_imprecisa": "ubicacion",
+            "ubicación_imprecisa": "ubicacion",
+            "evidencia_ausente": "evidencia",
+            "evidencia_insuficiente": "evidencia",
+            "descripcion_poco_clara": "claridad",
+            "descripción_poco_clara": "claridad",
+        }
+        return equivalencias.get(valor, valor) if isinstance(valor, str) else valor
 
 
 class RevisionDenunciaSalida(BaseModel):
@@ -140,21 +177,31 @@ def analizar_denuncia(
         f"Ubicación indicada: {ubicacion or 'No especificada'}\n"
         f"Número de fotografías adjuntas: {len(imagenes)}"
     )
-    client = None
     try:
-        # Toda la construcción y ejecución de objetos del SDK queda protegida.
+        # Construir el contenido multimodal una sola vez.
         partes: list[types.Part] = [types.Part.from_text(text=contexto)]
         for contenido, mime_type in imagenes:
             partes.append(types.Part.from_bytes(data=contenido, mime_type=mime_type))
 
-        # El timeout se expresa en milisegundos en HttpOptions del SDK google-genai.
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=TIMEOUT_GEMINI_MS),
-        )
+        # Presupuesto global: los intentos y las esperas comparten el mismo límite.
+        deadline = time.monotonic() + TIEMPO_TOTAL_GEMINI_SEGUNDOS
         response = None
         for intento in range(MAX_INTENTOS_GEMINI):
+            restante_ms = int((deadline - time.monotonic()) * 1000)
+            if restante_ms <= 0:
+                logger.error(
+                    "Tiempo total agotado en revisión Gemini: intentos=%s presupuesto=%.1f s",
+                    intento, TIEMPO_TOTAL_GEMINI_SEGUNDOS,
+                )
+                raise GeminiReviewError("La revisión con IA excedió el tiempo máximo permitido.")
+
+            timeout_ms = min(TIMEOUT_INTENTO_GEMINI_MS, restante_ms)
+            client = None
             try:
+                client = genai.Client(
+                    api_key=api_key,
+                    http_options=types.HttpOptions(timeout=timeout_ms),
+                )
                 response = client.models.generate_content(
                     model=model,
                     contents=partes,
@@ -168,7 +215,7 @@ def analizar_denuncia(
                 )
                 break
             except Exception as exc:
-                transitorio = _es_transitorio(exc)
+                transitorio = _es_transitorio(exc) and not _es_cuota_agotada(exc)
                 if not transitorio or intento >= MAX_INTENTOS_GEMINI - 1:
                     detalle_seguro = _detalle_error_seguro(
                         exc, api_key=api_key,
@@ -179,13 +226,25 @@ def analizar_denuncia(
                         _categoria_error(exc), _codigo_error(exc), type(exc).__name__, intento + 1, detalle_seguro,
                     )
                     raise GeminiReviewError("No fue posible completar la revisión con IA.") from exc
+
                 limite_espera = min(MAX_BACKOFF_SEGUNDOS, BASE_BACKOFF_SEGUNDOS * (2 ** intento))
                 espera = random.uniform(0.0, limite_espera)
+                restante_segundos = max(0.0, deadline - time.monotonic())
+                if restante_segundos <= 0:
+                    raise GeminiReviewError("La revisión con IA excedió el tiempo máximo permitido.") from exc
+                espera = min(espera, restante_segundos)
                 logger.warning(
                     "Fallo temporal de Gemini: categoria=%s status_code=%s; reintento=%s/%s espera_max=%.1f s",
                     _categoria_error(exc), _codigo_error(exc), intento + 1, MAX_INTENTOS_GEMINI - 1, limite_espera,
                 )
-                time.sleep(espera)
+                if espera > 0:
+                    time.sleep(espera)
+            finally:
+                if client is not None:
+                    try:
+                        client.close()
+                    except Exception as exc:
+                        logger.warning("No se pudo cerrar el cliente Gemini: tipo=%s", type(exc).__name__)
 
         if response is None or not getattr(response, "text", None):
             raise GeminiReviewError("Gemini no devolvió una respuesta utilizable.")
@@ -207,9 +266,3 @@ def analizar_denuncia(
             type(exc).__name__, _codigo_error(exc), detalle_seguro,
         )
         raise GeminiReviewError("No fue posible completar la revisión con IA.") from exc
-    finally:
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:
-                logger.warning("No se pudo cerrar el cliente Gemini: tipo=%s", type(exc).__name__)
