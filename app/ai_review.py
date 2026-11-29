@@ -133,12 +133,13 @@ def analizar_denuncia(
         f"Ubicación indicada: {ubicacion or 'No especificada'}\n"
         f"Número de fotografías adjuntas: {len(imagenes)}"
     )
-    partes: list[types.Part] = [types.Part.from_text(text=contexto)]
-    for contenido, mime_type in imagenes:
-        partes.append(types.Part.from_bytes(data=contenido, mime_type=mime_type))
-
     client = None
     try:
+        # Toda la construcción y ejecución de objetos del SDK queda protegida.
+        partes: list[types.Part] = [types.Part.from_text(text=contexto)]
+        for contenido, mime_type in imagenes:
+            partes.append(types.Part.from_bytes(data=contenido, mime_type=mime_type))
+
         # El timeout se expresa en milisegundos en HttpOptions del SDK google-genai.
         client = genai.Client(
             api_key=api_key,
