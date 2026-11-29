@@ -60,7 +60,7 @@ def test_revision_admite_fotografia(monkeypatch):
                 "descripcion": "Existe un hueco profundo en medio de la calzada.",
                 "categoria": "Vialidad e infraestructura",
             },
-            files=[("imagenes", ("bache.jpg", b"fake-jpeg", "image/jpeg"))],
+            files=[("imagenes", ("bache.jpg", b"\\xff\\xd8\\xff\\xe0jpeg-data", "image/jpeg"))],
         )
     assert response.status_code == 200
     assert len(recibidos["imagenes"]) == 1
