@@ -1,10 +1,32 @@
 """Servicio de revisión multimodal de denuncias mediante Gemini."""
+import logging
 import os
+import re
 from typing import Literal
 
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field
+
+
+logger = logging.getLogger(__name__)
+
+
+def _detalle_error_seguro(
+    exc: Exception,
+    *,
+    api_key: str,
+    datos_denuncia: tuple[str, ...],
+) -> str:
+    """Sanea el mensaje del SDK antes de escribirlo en los logs."""
+    detalle = str(getattr(exc, "message", None) or str(exc))
+    for valor in (api_key, *datos_denuncia):
+        if valor:
+            detalle = detalle.replace(valor, "[REDACTADO]")
+    detalle = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[API_KEY_REDACTADA]", detalle)
+    detalle = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[REDACTADO]", detalle)
+    detalle = re.sub(r"(?i)(key=)[^&\\s]+", r"\\1[REDACTADO]", detalle)
+    return detalle[:600] if detalle else "Sin detalle proporcionado por el SDK."
 
 
 PROMPT_REVISION_DENUNCIA = """
@@ -101,5 +123,17 @@ def analizar_denuncia(
     except GeminiReviewError:
         raise
     except Exception as exc:
-        # No exponer claves, payloads, fotografías ni detalles internos al cliente.
+        # No registrar prompt, imágenes, credenciales ni traceback con datos potencialmente sensibles.
+        detalle_seguro = _detalle_error_seguro(
+            exc,
+            api_key=api_key,
+            datos_denuncia=(titulo, descripcion, categoria, ubicacion or ""),
+        )
+        logger.error(
+            "Fallo en revisión Gemini: tipo=%s status_code=%s code=%s detalle=%s",
+            type(exc).__name__,
+            getattr(exc, "status_code", None),
+            getattr(exc, "code", None),
+            detalle_seguro,
+        )
         raise GeminiReviewError("No fue posible completar la revisión con IA.") from exc
