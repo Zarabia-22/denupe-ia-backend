@@ -303,7 +303,7 @@ def test_gemini_no_reintenta_respuesta_json_invalida(monkeypatch):
     assert llamadas["total"] == 1
 
 
-def test_gemini_configura_thinking_low_y_timeout_60s(monkeypatch):
+def test_gemini_configura_thinking_low_y_timeout_por_intento(monkeypatch):
     from types import SimpleNamespace
     from app import ai_review
 
@@ -326,7 +326,8 @@ def test_gemini_configura_thinking_low_y_timeout_60s(monkeypatch):
         categoria="", ubicacion=None, imagenes=[],
     )
     assert resultado.puede_continuar is True
-    assert recibido["http_options"].timeout == 60_000
+    assert recibido["http_options"].timeout == ai_review.TIMEOUT_INTENTO_GEMINI_MS
+    assert ai_review.TIEMPO_TOTAL_GEMINI_SEGUNDOS == 45.0
     assert recibido["config"].thinking_config.thinking_level == "LOW"
 
 
@@ -401,3 +402,65 @@ def test_clasifica_codigos_transitorios_gemini(status_code, categoria):
 
     error = type("GeminiError", (Exception,), {"status_code": status_code})("temporal")
     assert _categoria_error(error) == categoria
+
+
+
+def test_normaliza_tipos_semanticos_de_gemini():
+    from app.ai_review import ObservacionRevision
+
+    ubicacion = ObservacionRevision(
+        tipo="ubicacion_imprecisa",
+        campo="ubicacion",
+        mensaje="La ubicación no precisa la avenida.",
+        recomendacion="Puedes añadir una referencia cercana.",
+        severidad="media",
+    )
+    evidencia = ObservacionRevision(
+        tipo="evidencia_ausente",
+        campo="fotografias",
+        mensaje="No se adjuntaron fotografías.",
+        recomendacion="Si tienes imágenes útiles, puedes adjuntarlas.",
+        severidad="baja",
+    )
+
+    assert ubicacion.tipo == "ubicacion"
+    assert evidencia.tipo == "evidencia"
+
+
+def test_gemini_no_reintenta_cuota_diaria_agotada(monkeypatch, caplog):
+    from app import ai_review
+
+    llamadas = {"total": 0}
+
+    class Error429Cuota(Exception):
+        status_code = 429
+
+    class Models:
+        def generate_content(self, **kwargs):
+            llamadas["total"] += 1
+            raise Error429Cuota(
+                "Quota exceeded for metric generate_content_free_tier_requests; "
+                "Generate content requests per day limit exceeded on Free Tier."
+            )
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.models = Models()
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ai_review.genai, "Client", Client)
+    monkeypatch.setattr(ai_review.time, "sleep", lambda _: None)
+
+    with pytest.raises(ai_review.GeminiReviewError):
+        ai_review.analizar_denuncia(
+            titulo="Bache peligroso",
+            descripcion="Existe un hueco profundo en la calzada.",
+            categoria="",
+            ubicacion=None,
+            imagenes=[],
+        )
+
+    assert llamadas["total"] == 1
+    assert "categoria=rate_limited" in caplog.text
