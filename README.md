@@ -1,399 +1,260 @@
-# DenuPe — Backend de IA y resolución territorial
+# DenuPe — Backend de inteligencia artificial
 
-<p align="center">
-  <strong>Microservicio REST para clasificación de denuncias y apoyo a la identificación territorial de entidades públicas.</strong>
-</p>
+Microservicio REST que complementa la plataforma [DenuPe](https://github.com/Zarabia-22/denupe). Ofrece clasificación asistida de denuncias y funciones de resolución territorial para apoyar la identificación de opciones de atención.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white" alt="Python 3.11" />
-  <img src="https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/Modelo-categor%C3%ADas%20v3-6A5ACD" alt="Modelo categorías v3" />
-  <img src="https://img.shields.io/badge/Despliegue-Render-46E3B7?logo=render&logoColor=black" alt="Render" />
-  <img src="https://img.shields.io/badge/Licencia-no%20especificada-lightgrey" alt="Licencia no especificada" />
+  <img src="https://img.shields.io/badge/FastAPI-REST%20API-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Modelo-TF--IDF%20%2B%20Logistic%20Regression-6A5ACD" alt="Modelo de clasificación" />
+  <img src="https://img.shields.io/badge/Deploy-Render-46E3B7?logo=render&logoColor=black" alt="Render" />
 </p>
 
-## 1. Descripción
+## 1. Propósito y límites
 
-DenuPe Backend es un servicio desarrollado con **Python y FastAPI** que complementa la aplicación móvil [DenuPe](https://github.com/Zarabia-22/denupe). Recomienda una categoría a partir del texto de una denuncia y ayuda a resolver el distrito y la posible entidad receptora usando la ubicación GPS, un catálogo territorial y fuentes geográficas.
+Este repositorio contiene el microservicio de IA; no es el backend principal ni una aplicación móvil. Genera recomendaciones a partir del texto y la ubicación recibidos.
 
-El servicio entrega sugerencias explicables y puede abstenerse cuando la evidencia no es suficiente. **No presenta denuncias ni realiza derivaciones administrativas**: la selección manual y la decisión final permanecen bajo control de la persona usuaria o del personal responsable.
+- Recomienda una categoría de denuncia a partir del título y la descripción.
+- Resuelve distrito y UBIGEO a partir de coordenadas GPS y límites geográficos.
+- Consulta la matriz territorial centralizada en el backend principal DenuPe.
+- Apoya la identificación de una posible entidad receptora usando reglas y fuentes geográficas.
+- Devuelve abstención cuando no existe evidencia suficiente.
 
-## 2. Demo y apoyo visual
+**La recomendación no constituye una derivación administrativa ni una confirmación legal de competencia.** La decisión final corresponde a la persona usuaria y a los procesos responsables de DenuPe.
 
-- **API desplegada — entorno de pruebas:** [https://denupe-ia-backend-hu-ia02-test.onrender.com](https://denupe-ia-backend-hu-ia02-test.onrender.com)
-- **Swagger UI:** [Explorar y probar los endpoints](https://denupe-ia-backend-hu-ia02-test.onrender.com/docs)
-- **Estado del servicio:** [Health check](https://denupe-ia-backend-hu-ia02-test.onrender.com/health)
-- **Código fuente:** [Zarabia-22/denupe-ia-backend](https://github.com/Zarabia-22/denupe-ia-backend)
-- **Aplicación cliente:** [Zarabia-22/denupe](https://github.com/Zarabia-22/denupe)
+## 2. Relación con los otros repositorios
 
-El enlace corresponde al servicio de pruebas HU-IA02; no debe interpretarse como una URL de producción ni como garantía de disponibilidad permanente. La documentación Swagger permite enviar solicitudes de ejemplo y revisar los esquemas de entrada y salida. No se incluyen capturas ni GIF porque el backend es una API sin interfaz gráfica propia.
+| Componente | Responsabilidad |
+|---|---|
+| [denupe](https://github.com/Zarabia-22/denupe) | Cliente Flutter. |
+| [denupe-backend](https://github.com/Zarabia-22/denupe-backend) | Backend principal, PostgreSQL, autenticación, permisos y proxy de IA. |
+| **denupe-ia-backend** | Clasificación de categorías y resolución territorial/recomendación asistida. |
 
-## 3. Tabla de contenidos
+En el flujo de la aplicación, Flutter se comunica con denupe-backend. El backend principal reenvía las solicitudes autorizadas a este microservicio mediante HTTP. El microservicio consulta el catálogo territorial del backend principal por HTTPS; no administra la base PostgreSQL principal.
 
-- [Descripción](#1-descripción)
-- [Demo y apoyo visual](#2-demo-y-apoyo-visual)
-- [Tabla de contenidos](#3-tabla-de-contenidos)
-- [Características principales](#4-características-principales)
-- [Stack tecnológico](#5-stack-tecnológico)
-- [Prerrequisitos](#6-prerrequisitos)
-- [Instalación y configuración](#7-instalación-y-configuración)
-- [Ejemplos de uso](#8-ejemplos-de-uso)
-- [Roadmap y limitaciones conocidas](#9-roadmap-y-limitaciones-conocidas)
-- [Contribución y licencia](#10-contribución-y-licencia)
-- [Arquitectura y referencia técnica](#11-arquitectura-y-referencia-técnica)
+    Flutter
+       |
+       v
+    DenuPe Backend (API principal)
+       |
+       | proxy HTTP
+       v
+    DenuPe IA Backend
+       |-- Clasificación de categoría
+       |-- Resolución GPS -> distrito / UBIGEO
+       |-- Reglas y fuentes geográficas
+       |
+       +----> DenuPe Backend: matriz territorial por UBIGEO
 
-## 4. Características principales
+## 3. Servicio desplegado y documentación
 
-### Clasificación inteligente de denuncias
-- Recibe título y descripción y recomienda una de las ocho categorías de DenuPe.
-- Normaliza el texto y utiliza TF-IDF de palabras y caracteres con un clasificador de regresión logística.
-- Evalúa confianza, margen entre clases y cobertura del vocabulario antes de emitir una sugerencia.
-- Se abstiene si la entrada es ambigua, contiene vocabulario insuficiente o no supera los controles establecidos.
+- **Servicio Render:** https://denupe-ia-backend.onrender.com
+- **Swagger UI:** https://denupe-ia-backend.onrender.com/docs
+- **OpenAPI:** https://denupe-ia-backend.onrender.com/openapi.json
+- **Health:** https://denupe-ia-backend.onrender.com/health
+- **Readiness:** https://denupe-ia-backend.onrender.com/health/ready
 
-### Resolución territorial y catálogo
-- Resuelve el distrito desde coordenadas GPS mediante intersección con límites geográficos.
-- Obtiene departamento, provincia, distrito y UBIGEO a partir del punto; no confía en los datos territoriales escritos por el cliente como fuente de autoridad.
-- Consulta en el backend principal DenuPe la matriz PostgreSQL de ocho categorías por UBIGEO y el resolutor sectorial asociado.
-- Expone el catálogo distrital y las entidades disponibles para una categoría y ubicación.
+Estos enlaces identifican el servicio configurado para el proyecto. Su presencia aquí no garantiza disponibilidad continua; consulta los endpoints de salud y el panel de Render para conocer el estado operativo.
 
-### Recomendación de entidades
-- Contrasta las reglas territoriales con directorios locales y servicios cartográficos disponibles.
-- Integra verificaciones geográficas para jurisdicciones PNP y concesiones eléctricas, además de reglas sectoriales documentadas.
-- Devuelve una institución concreta solo cuando la evidencia disponible permite identificarla de forma suficiente y única.
-- Cuando no puede confirmarla, devuelve abstención y conserva la selección manual. `revision_competencia` es una bandeja interna de DenuPe, no una institución pública.
+## 4. Funcionalidades
 
-### Operación y protección básica
-- Validación estricta de solicitudes mediante Pydantic.
-- Límite de tamaño de cuerpo HTTP, cuota de solicitudes por IP, identificador de solicitud y cabeceras de seguridad.
-- Pruebas automatizadas con pytest y HTTPX.
-- Empaquetado mediante Docker y configuración de despliegue para Render.
+### Clasificación de categoría
 
-### Ocho categorías admitidas
+- Recibe título y descripción.
+- Normaliza el texto y aplica representación TF-IDF de palabras y caracteres.
+- Utiliza un clasificador de regresión logística multiclase.
+- Evalúa confianza, separación entre clases y cobertura de vocabulario antes de recomendar.
+- Puede abstenerse si la entrada es ambigua o no alcanza los controles establecidos.
+
+### Resolución territorial
+
+- Recibe latitud y longitud.
+- Identifica el polígono distrital correspondiente y obtiene el UBIGEO.
+- Consulta la matriz de ocho categorías del backend principal.
+- Devuelve datos territoriales y opciones asociadas al distrito.
+
+### Recomendación de entidad
+
+- Considera categoría, ubicación GPS, reglas territoriales y fuentes geográficas disponibles.
+- Puede verificar jurisdicciones o coberturas sectoriales cuando existe una fuente apropiada.
+- Recomienda una entidad concreta solo si la evidencia disponible permite sostener la identificación.
+- Si la información es insuficiente o ambigua, responde con abstención para mantener la selección manual o revisión correspondiente.
+
+### Categorías soportadas
 
 | Código | Categoría |
 |---|---|
-| `alumbrado` | Alumbrado público |
-| `seguridad` | Seguridad ciudadana |
-| `limpieza` | Limpieza y residuos |
-| `agua` | Agua y saneamiento |
-| `transito` | Tránsito y transporte |
-| `areas_verdes` | Parques y áreas verdes |
-| `infraestructura` | Vialidad e infraestructura |
-| `otros` | Otros |
+| alumbrado | Alumbrado público |
+| seguridad | Seguridad ciudadana |
+| limpieza | Limpieza y residuos |
+| agua | Agua y saneamiento |
+| transito | Tránsito y transporte |
+| areas_verdes | Parques y áreas verdes |
+| infraestructura | Vialidad e infraestructura |
+| otros | Otros |
 
-Los códigos deben coincidir con el catálogo usado por la aplicación y la base de datos. La existencia de una categoría en la matriz territorial no significa que exista una entidad concreta verificada para derivar cualquier denuncia de esa categoría.
+Los códigos deben coincidir con el catálogo central y los contratos del cliente. Que una categoría exista en la matriz no demuestra que una institución concreta sea competente en todos los casos.
 
-## 5. Stack tecnológico
+## 5. Tecnologías
 
-| Tecnología | Uso |
+- Python 3.11.
+- FastAPI y Uvicorn.
+- Pydantic para contratos de entrada y salida.
+- scikit-learn para TF-IDF y regresión logística.
+- NumPy y SciPy para operaciones numéricas.
+- Joblib para cargar artefactos del modelo.
+- HTTPX para consultar el backend principal.
+- Pytest para pruebas.
+- Docker y Render para empaquetado y despliegue.
+
+Las dependencias de ejecución están declaradas en requirements.txt; las herramientas de desarrollo y pruebas, en requirements-dev.txt.
+
+## 6. Requisitos e instalación
+
+Requisitos: Python 3.11, Git y pip. Docker es necesario solo si deseas construir la imagen.
+
+Clonar:
+
+    git clone https://github.com/Zarabia-22/denupe-ia-backend.git
+    cd denupe-ia-backend
+
+Crear un entorno virtual.
+
+Windows PowerShell:
+
+    py -3.11 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+
+Linux / macOS:
+
+    python3.11 -m venv .venv
+    source .venv/bin/activate
+
+Instalar dependencias:
+
+    python -m pip install --upgrade pip
+    pip install -r requirements-dev.txt
+
+Para instalar solo dependencias de ejecución:
+
+    pip install -r requirements.txt
+
+### Variables de entorno
+
+Copia .env.example a .env si necesitas personalizar la configuración. No subas el archivo local ni credenciales.
+
+| Variable | Propósito |
 |---|---|
-| Python 3.11 | Lenguaje y entorno de ejecución. |
-| FastAPI | API REST y documentación OpenAPI/Swagger. |
-| Uvicorn | Servidor ASGI. |
-| Pydantic | Validación de los contratos JSON. |
-| scikit-learn | TF-IDF y clasificación multiclase. |
-| NumPy / SciPy | Operaciones numéricas y soporte científico. |
-| Joblib | Carga de los artefactos del modelo. |
-| Backend principal DenuPe / PostgreSQL Render | Catálogo territorial consultado mediante API REST. |
-| Servicios geográficos oficiales | Resolución espacial de límites y jurisdicciones. |
-| pytest / HTTPX | Pruebas unitarias y de integración. |
-| Docker | Construcción de la imagen del servicio. |
-| Render | Alojamiento del servicio web. |
-| GitHub Actions | Automatización de validaciones y entrenamiento. |
+| DENUPE_BACKEND_BASE_URL | URL del backend principal que expone la matriz territorial. |
+| DENUPE_BACKEND_TIMEOUT_SECONDS | Timeout para la consulta al backend principal. |
+| DISTRITOS_MAPSERVER_URL | Servicio geográfico de límites distritales, si se sobrescribe. |
+| DISTRITOS_TIMEOUT_SECONDS | Timeout de la consulta distrital. |
+| PNP_MAPSERVER_URL | Servicio geográfico PNP, si está configurado. |
+| PNP_TIMEOUT_SECONDS | Timeout de consulta PNP. |
+| OSINERGMIN_MAPSERVER_URL | Servicio geográfico de concesiones eléctricas, si está configurado. |
+| OSINERGMIN_TIMEOUT_SECONDS | Timeout de consulta OSINERGMIN. |
+| MAX_REQUEST_BODY_BYTES | Límite del cuerpo HTTP; valor predeterminado documentado: 16.384 bytes. |
+| RATE_LIMIT_PER_MINUTE | Cuota por IP y minuto; valor predeterminado documentado: 120 por proceso. |
+| CORS_ORIGINS | Orígenes web permitidos separados por coma, si se consume desde navegador. |
 
-Las versiones instaladas se encuentran fijadas en `requirements.txt` y `requirements-dev.txt`.
+La plantilla .env.example contiene la configuración de la versión actual. Este microservicio no necesita credenciales administrativas de PostgreSQL para consultar la matriz: utiliza el endpoint de lectura del backend principal.
 
-## 6. Prerrequisitos
+## 7. Ejecución local
 
-Para ejecutar el proyecto localmente se necesita:
+    uvicorn app.main:app --reload
 
-- Python **3.11**.
-- Git.
-- pip y soporte para entornos virtuales de Python.
-- Acceso al backend principal de Render para probar el endpoint territorial REST.
-- El catálogo del backend principal es de solo lectura y no requiere una credencial administrativa desde este servicio.
-- Conexión a internet para consultar los servicios geográficos externos.
+La API estará disponible en http://127.0.0.1:8000.
 
-Para ejecutar el contenedor también se necesita Docker. La URL del backend principal tiene un valor predeterminado de producción; puede configurarse mediante `DENUPE_BACKEND_BASE_URL` para entornos alternativos.
+- Swagger: http://127.0.0.1:8000/docs
+- OpenAPI: http://127.0.0.1:8000/openapi.json
+- Health: http://127.0.0.1:8000/health
+- Readiness: http://127.0.0.1:8000/health/ready
 
-## 7. Instalación y configuración
+/health informa que el servicio responde. /health/ready comprueba la carga del modelo y del directorio local.
 
-### 7.1 Clonar el repositorio
+## 8. Endpoints
 
-```bash
-git clone https://github.com/Zarabia-22/denupe-ia-backend.git
-cd denupe-ia-backend
-```
-
-### 7.2 Crear y activar el entorno virtual
-
-**Windows PowerShell**
-
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-**Linux / macOS**
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-```
-
-### 7.3 Instalar dependencias
-
-Para desarrollo y pruebas:
-
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements-dev.txt
-```
-
-Para instalar solo las dependencias de ejecución:
-
-```bash
-pip install -r requirements.txt
-```
-
-### 7.4 Configurar variables de entorno
-
-Crea un archivo `.env` en la raíz del proyecto para tu entorno local. No lo subas al repositorio. Exporta las variables en la terminal o utiliza el mecanismo de configuración local que tengas habilitado; el servicio lee las variables del entorno del proceso.
-
-| Variable | Descripción |
-|---|---|
-| `DENUPE_BACKEND_BASE_URL` | URL base del backend principal DenuPe. |
-| `DENUPE_BACKEND_TIMEOUT_SECONDS` | Tiempo máximo de espera para consultar el catálogo; valor predeterminado: 12 segundos. |
-
-| `DISTRITOS_MAPSERVER_URL` | URL del servicio cartográfico de límites distritales, si se desea sobrescribir el valor predeterminado. |
-| `DISTRITOS_TIMEOUT_SECONDS` | Tiempo máximo de espera de la consulta geográfica distrital. |
-| `PNP_MAPSERVER_URL` | URL base del servicio geográfico PNP, si se configura. |
-| `PNP_TIMEOUT_SECONDS` | Tiempo máximo de espera de la consulta PNP. |
-| `OSINERGMIN_MAPSERVER_URL` | URL del servicio geográfico de concesiones eléctricas, si se configura. |
-| `OSINERGMIN_TIMEOUT_SECONDS` | Tiempo máximo de espera de la consulta OSINERGMIN. |
-| `MAX_REQUEST_BODY_BYTES` | Tamaño máximo del cuerpo HTTP; predeterminado: 16.384 bytes. |
-| `RATE_LIMIT_PER_MINUTE` | Máximo de solicitudes por IP y minuto; predeterminado: 120 por proceso. |
-| `CORS_ORIGINS` | Orígenes web permitidos, separados por comas. |
-
-Configura únicamente las variables necesarias para los servicios que vayas a utilizar. Los valores predeterminados de las URLs geográficas están definidos por el código. El microservicio no almacena credenciales del catálogo territorial; la consulta se realiza por HTTPS al backend principal.
-
-### 7.5 Ejecutar el servidor
-
-```bash
-uvicorn app.main:app --reload
-```
-
-La API estará disponible normalmente en `http://127.0.0.1:8000`.
-
-- Swagger UI: http://127.0.0.1:8000/docs
-- OpenAPI JSON: http://127.0.0.1:8000/openapi.json
-- Salud: http://127.0.0.1:8000/health
-
-### 7.6 Ejecutar las pruebas
-
-```bash
-python -m pytest -q
-```
-
-## 8. Ejemplos de uso
-
-### 8.1 Comprobar el servicio
-
-```bash
-curl http://127.0.0.1:8000/health
-```
-
-### 8.2 Recomendar una categoría
-
-```bash
-curl -X POST "http://127.0.0.1:8000/api/ia/sugerir-categoria" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "titulo": "Baches en la pista principal",
-    "descripcion": "El pavimento está dañado y hay varios huecos en la calzada."
-  }'
-```
-
-Respuesta ilustrativa:
-
-```json
-{
-  "sugerida": true,
-  "categoria": "Vialidad e infraestructura",
-  "confianza_modelo": 0.86,
-  "cobertura_vocabulario": 0.78,
-  "motivo": null
-}
-```
-
-Los valores numéricos son ejemplos de formato, no una predicción garantizada. Si la evidencia no supera los umbrales, el servicio devuelve `sugerida: false` y un motivo para mantener la selección manual.
-
-### 8.3 Resolver distrito y consultar la matriz territorial
-
-```bash
-curl "http://127.0.0.1:8000/api/territorio/catalogo-distrital?latitud=-12.12&longitud=-77.03"
-```
-
-La ubicación se utiliza para identificar el polígono distrital y obtener el UBIGEO. El servicio consulta la matriz de categorías de ese distrito en PostgreSQL del backend principal.
-
-### 8.4 Recomendar una entidad
-
-```bash
-curl -X POST "http://127.0.0.1:8000/api/ia/sugerir-entidad" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "categoria": "Limpieza y residuos",
-    "departamento": "Lima",
-    "provincia": "Lima",
-    "distrito": "Miraflores",
-    "titulo": "Basura acumulada en la avenida",
-    "descripcion": "Hay bolsas de residuos y desperdicios sin recoger en la vía pública.",
-    "latitud": -12.12,
-    "longitud": -77.03
-  }'
-```
-
-El distrito, provincia y departamento efectivos se resuelven desde el GPS. La respuesta contiene `sugerida`, `entidad` y `motivo`. Si no se identifica una institución concreta de manera suficiente, el servicio se abstiene; no se debe interpretar la abstención como una derivación a una entidad pública.
-
-### 8.5 Endpoints disponibles
-
-| Método | Endpoint | Propósito |
+| Método | Ruta | Función |
 |---|---|---|
-| `GET` | `/health` | Estado básico del servicio. |
-| `GET` | `/health/ready` | Disponibilidad del modelo y directorio local. |
-| `POST` | `/api/ia/sugerir-categoria` | Recomendación de categoría desde texto. |
-| `GET` | `/api/territorio/resolver-distrito` | Resolución de distrito mediante GPS. |
-| `GET` | `/api/territorio/catalogo-distrital` | Matriz de categorías del distrito. |
-| `POST` | `/api/ia/sugerir-entidad` | Recomendación de entidad con GPS. |
-| `GET` | `/api/entidades/disponibles` | Listado de opciones para categoría y ubicación. |
+| GET | /health | Estado básico del servicio. |
+| GET | /health/ready | Disponibilidad de modelo y directorio. |
+| POST | /api/ia/sugerir-categoria | Recomienda categoría a partir del texto. |
+| GET | /api/territorio/resolver-distrito | Resuelve distrito desde coordenadas. |
+| GET | /api/territorio/catalogo-distrital | Devuelve la matriz territorial del distrito. |
+| POST | /api/ia/sugerir-entidad | Recomienda entidad con ubicación GPS. |
+| GET | /api/entidades/disponibles | Lista opciones para categoría y ubicación. |
 
-Códigos HTTP relevantes: `200` solicitud procesada (puede incluir abstención), `413` cuerpo demasiado grande, `422` datos inválidos o punto no resoluble, `429` límite de solicitudes excedido, `503` catálogo territorial del backend principal no disponible y `500` error interno.
+### Ejemplo: sugerencia de categoría
 
-## 9. Roadmap y limitaciones conocidas
+    curl -X POST "http://127.0.0.1:8000/api/ia/sugerir-categoria" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "titulo": "Baches en la pista principal",
+        "descripcion": "El pavimento está dañado y hay varios huecos en la calzada."
+      }'
 
-### Próximas mejoras
-- Incorporar un conjunto de denuncias reales anonimizadas y etiquetadas para evaluar el clasificador con datos independientes.
-- Medir el rendimiento por categoría, distrito, ambigüedad y casos fuera del dominio de entrenamiento.
-- Calibrar las probabilidades y revisar periódicamente los umbrales de abstención.
-- Ampliar y verificar los directorios de entidades y sus competencias con fuentes oficiales vigentes.
-- Completar la identificación de la entidad competente para las categorías y subcategorías que aún requieren revisión manual.
-- Incorporar autenticación de solicitudes mediante tokens del proveedor de identidad o un gateway antes de exponer la API públicamente.
-- Evaluar un limitador distribuido para despliegues con varias instancias.
+La respuesta sigue el esquema SugerenciaSalida e informa si se pudo sugerir una categoría, además de los indicadores disponibles del modelo. Los resultados dependen de la entrada y de los umbrales configurados; no son una garantía.
 
-### Limitaciones conocidas
-- El entrenamiento actual utiliza **2.400 ejemplos sintéticos** (300 por categoría), no denuncias reales.
-- Las métricas del benchmark sintético no demuestran la precisión del modelo en producción. Las probabilidades de `predict_proba` no están calibradas.
-- La matriz territorial relaciona ocho categorías con resolutores sectoriales por distrito, pero esa relación no prueba por sí sola qué institución concreta debe recibir cada denuncia.
-- El directorio municipal local documentado tiene cobertura inicial de 50 distritos de Lima Metropolitana y Callao. La matriz territorial nacional no equivale a un directorio nacional completo de instituciones concretas.
-- Algunas competencias solo se recomiendan bajo condiciones específicas. Por ejemplo, transporte público urbano de pasajeros se distingue de la categoría genérica de tránsito y transporte; vialidad e infraestructura puede requerir identificar primero la jerarquía y el tramo de la vía.
-- La API no implementa autenticación JWT propia. CORS no es un mecanismo de autenticación y una clave incluida en una aplicación móvil puede extraerse.
-- El limitador actual mantiene contadores en memoria y opera por proceso; no comparte estado entre instancias.
+### Ejemplo: resolver distrito y consultar catálogo
 
-## 10. Contribución y licencia
+    curl "http://127.0.0.1:8000/api/territorio/catalogo-distrital?latitud=-12.12&longitud=-77.03"
 
-### Contribuir
-Se aceptan propuestas de mejora, correcciones y reportes de errores mediante GitHub:
+### Ejemplo: sugerir entidad
 
-1. Revisa los issues existentes y abre uno nuevo si el problema no está reportado.
-2. Crea una rama descriptiva desde la rama de desarrollo vigente, por ejemplo `feat/nueva-validacion`, `fix/error-resolucion-gps` o `docs/actualizar-guia`.
-3. Realiza cambios acotados y agrega o actualiza pruebas para el comportamiento modificado.
-4. Ejecuta `python -m pytest -q` y verifica que no se expongan secretos ni datos personales.
-5. Abre un Pull Request con resumen, justificación, pruebas ejecutadas, posibles impactos y evidencia relevante.
+    curl -X POST "http://127.0.0.1:8000/api/ia/sugerir-entidad" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "categoria": "Limpieza y residuos",
+        "titulo": "Residuos acumulados en la vía",
+        "descripcion": "Se observan bolsas y desperdicios sin recoger.",
+        "latitud": -12.12,
+        "longitud": -77.03
+      }'
 
-Los cambios que afecten competencias públicas, fuentes geográficas o reglas de derivación deben incluir la fuente oficial, fecha de consulta, ámbito territorial y casos de abstención. No se deben añadir instituciones o competencias sin evidencia verificable.
+La ubicación GPS es necesaria para recomendar una entidad. Si no puede resolverse el distrito, no está disponible la matriz territorial o la evidencia no basta para identificar una institución, el servicio puede devolver un error controlado o una abstención.
 
-- **Reportar errores:** [GitHub Issues](https://github.com/Zarabia-22/denupe-ia-backend/issues)
-- **Proponer cambios:** [Pull Requests](https://github.com/Zarabia-22/denupe-ia-backend/pulls)
+## 9. Modelo y evaluación
 
-### Licencia
-En la rama `main` no se encontró un archivo `LICENSE`. Por tanto, el repositorio **no declara actualmente una licencia de código abierto**. No debe asumirse que el código está bajo MIT, GPL u otra licencia. Antes de reutilizarlo, redistribuirlo o incorporarlo en otro producto, solicita autorización al titular o acuerda y agrega una licencia explícita.
+El clasificador utiliza TF-IDF de palabras y caracteres con regresión logística para las ocho categorías. El repositorio incluye artefactos serializados del modelo y recursos de entrenamiento bajo sus directorios correspondientes.
 
-## 11. Arquitectura y referencia técnica
+La documentación histórica del proyecto registra un conjunto de 2.400 ejemplos sintéticos (300 por categoría) y métricas de evaluación sobre una partición sintética. Esas métricas describen únicamente ese conjunto artificial: **no representan una medición de precisión sobre denuncias reales ni garantizan el rendimiento en producción**. Para evaluar el comportamiento real se requiere un conjunto independiente, representativo y correctamente etiquetado.
 
-### Flujo general
+Los umbrales de confianza, margen y cobertura controlan cuándo emitir una sugerencia. La abstención es un comportamiento intencional, no un error que deba eliminarse indiscriminadamente.
 
-```text
-                 Aplicación móvil DenuPe
-                          |
-                          v
-                       FastAPI
-                          |
-             +------------+-------------+
-             |                          |
-             v                          v
-     Sugerencia de categoría     Resolución territorial
-             |                          |
-       Normalización de texto      Coordenadas GPS
-             |                          |
-       TF-IDF palabras y            Polígono distrital
-       caracteres                   + UBIGEO
-             |                          |
-       Regresión logística         Catálogo PostgreSQL Render
-             |                     (matriz por categoría)
-       Umbrales y abstención             |
-             |                     Resolutor sectorial
-             +------------+-------------+
-                          |
-                    Respuesta JSON
-```
+## 10. Pruebas
 
-### Módulos principales
+    python -m pytest -q
 
-| Archivo | Responsabilidad |
-|---|---|
-| `app/main.py` | Inicialización de FastAPI, middleware y rutas. |
-| `app/schemas.py` | Contratos y validaciones Pydantic. |
-| `app/predictor.py` | Carga del modelo y recomendación de categoría. |
-| `app/text_processing.py` | Normalización y cobertura del vocabulario. |
-| `app/categorias.py` | Códigos y nombres de las ocho categorías. |
-| `app/entidades.py` | Directorios, resolución territorial y recomendación/listado de entidades. |
-| `app/backend_catalog.py` | Cliente REST para el catálogo territorial PostgreSQL del backend principal. |
-| `app/middleware.py` | Límite de cuerpo, cuota por IP, request ID y cabeceras. |
-| `training/train.py` | Preparación de datos, comparación y entrenamiento del modelo. |
-| `models/` | Modelo, vectorizador y métricas. |
-| `data/` | Datos sintéticos y catálogos locales. |
-| `tests/` | Pruebas de API, modelo, catálogos y resolución territorial. |
+Añade casos para entradas ambiguas, falta de coordenadas, fallos de servicios geográficos, catálogo incompleto y abstenciones.
 
-### Modelo de clasificación
+## 11. Seguridad, privacidad y limitaciones
 
-El conjunto de entrenamiento contiene 2.400 ejemplos sintéticos, 300 por categoría, derivados de 480 casos base con cinco variantes de redacción cada uno. La división agrupada y estratificada utiliza 1.680 ejemplos para entrenamiento, 360 para validación y 360 para prueba. Se comparan cinco configuraciones de modelos; la selección se realiza con validación y el conjunto de prueba se reserva para evaluación.
+- La API aplica validaciones de entrada, límite de tamaño de cuerpo, cuota por IP, identificador de solicitud y cabeceras de seguridad mediante middleware.
+- CORS restringe orígenes de navegador cuando se configura; CORS no es autenticación.
+- La aplicación móvil debe consumir el servicio a través del backend principal y no exponer secretos en el cliente.
+- La disponibilidad de servicios geográficos externos puede afectar la resolución territorial.
+- La matriz por UBIGEO y categoría representa reglas de apoyo, no prueba por sí sola la competencia legal de una entidad.
+- Los contadores de rate limit documentados son por proceso; no equivalen a un limitador distribuido compartido entre instancias.
+- Los archivos Joblib deben proceder de fuentes confiables, ya que deserializar objetos no confiables puede ejecutar código.
+- No registres descripciones, coordenadas ni datos personales de denuncias.
 
-El benchmark documentado reporta **96,67 % de accuracy y 96,66 % de F1 macro** en el conjunto de prueba sintético (348 aciertos de 360). El filtro de recomendación emitió 343 sugerencias y acertó 340 de ellas. Estas cifras describen exclusivamente ese benchmark artificial; no son una garantía de precisión sobre denuncias reales.
+## 12. Despliegue
 
-Artefactos generados:
-- `models/modelo_categorias.joblib.gz`
-- `models/vectorizador_tfidf.joblib.gz`
-- `models/metricas.json`
+El repositorio incluye Dockerfile y render.yaml para desplegar el Web Service denupe-ia-backend en Render, con /health como health check. Las variables privadas y la URL del backend principal se configuran en el entorno del servicio. La existencia de esta configuración no garantiza que el despliegue esté activo: verifica el estado en Render y consulta /health y /health/ready.
 
-Para reentrenar:
+## 13. Contribución y ramas
 
-```bash
-pip install -r requirements-dev.txt
-python -m training.train
-python -m pytest -q
-```
+Las ramas permanentes son main (estable) y develop (integración). Crea ramas de trabajo desde develop, por ejemplo feat/nueva-regla-territorial, fix/resolucion-gps o docs/actualizar-readme. Abre Pull Requests hacia develop y adjunta pruebas.
 
-### Catálogo territorial y abstención
+Los cambios en reglas de competencia, fuentes geográficas o directorios deben incluir fuente verificable, ámbito territorial y condiciones de abstención.
 
-Para operaciones territoriales, el backend resuelve las coordenadas sobre el servicio de límites distritales, obtiene el UBIGEO y consulta el endpoint REST `GET /api/v1/catalogos/matriz-territorial` del backend principal. La matriz debe contener exactamente las ocho categorías y un resolutor asociado. Si el backend no responde o la matriz está incompleta, el servicio falla de forma cerrada.
+- [Issues](https://github.com/Zarabia-22/denupe-ia-backend/issues)
+- [Pull Requests](https://github.com/Zarabia-22/denupe-ia-backend/pulls)
+- [Aplicación DenuPe](https://github.com/Zarabia-22/denupe)
+- [Backend principal](https://github.com/Zarabia-22/denupe-backend)
 
-La existencia de un resolutor sectorial no equivale a una institución concreta confirmada. Las reglas locales y las consultas geográficas se aplican con condiciones específicas; ante falta de evidencia, resultados ambiguos o fuentes no disponibles, se conserva la selección manual o se utiliza la bandeja interna de revisión de competencia de DenuPe.
+## Licencia
 
-### Seguridad y privacidad
-
-- El middleware limita el cuerpo HTTP a 16 KiB por defecto y aplica una cuota predeterminada de 120 solicitudes por IP y minuto por proceso.
-- Las respuestas incorporan un identificador de solicitud y cabeceras de seguridad.
-- El backend no registra deliberadamente el título, descripción, coordenadas ni datos personales de la denuncia.
-- El microservicio de IA no requiere una clave administrativa para consultar el catálogo central.
-- Los archivos Joblib deben proceder de una fuente confiable, ya que su deserialización puede ejecutar código.
-- Las recomendaciones no sustituyen la revisión humana ni ejecutan una derivación administrativa.
-
-### Despliegue
-
-El repositorio incluye `Dockerfile` y `render.yaml`. La configuración define un servicio web Docker en Render y usa `/health` como health check. Para desplegarlo, configura las variables privadas en el panel del proveedor y vincula la rama correspondiente. La existencia de estos archivos no garantiza que un servicio esté activo; verifica el estado del despliegue y consulta sus endpoints.
+Consulta el archivo LICENSE de la raíz. Si no existe, el repositorio no declara una licencia de código abierto y no debe asumirse permiso de reutilización o redistribución.
 
 ---
-
-<p align="center">
-  Proyecto DenuPe · Backend de inteligencia artificial y resolución territorial
-</p>
+<p align="center"><strong>DenuPe</strong> · Microservicio de IA y resolución territorial</p>
